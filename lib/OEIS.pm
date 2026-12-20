@@ -1,49 +1,40 @@
 package OEIS;
 
-use 5.032;
-use strict;
-use warnings;
-no  warnings 'syntax';
-
-use experimental 'signatures';
-
-use LWP::Simple;
-
-$LWP::Simple::ua->agent('Mozilla/5.0 (compatible; OEIS.pm)');
+use v5.36;
+use HTTP::Tiny;
+use JSON::MaybeXS qw(decode_json);
+use Exporter 'import';
 
 our $VERSION = '2021041201';
+our @EXPORT  = qw(oeis);
 
-use Exporter ();
-our @ISA    = qw [Exporter];
-our @EXPORT = qw [oeis];
-
-my $URL = "https://oeis.org/%s/list";
+my $URL = 'https://oeis.org/search?q=id:%s&fmt=json';
 
 sub oeis ($sequence, $to = -1) {
-    $sequence = sprintf "A%06d"  => $sequence if $sequence =~ /^[0-9]/;
-    my $list  = get sprintf $URL => $sequence;
-    my @values;
+    $sequence = sprintf 'A%06d', $sequence if $sequence =~ /^[0-9]/;
+    die "Invalid sequence id '$sequence'\n" unless $sequence =~ /^[AB][0-9]{6}$/;
 
-    #
-    # Extract the numbers from the <PRE> section
-    #
-    if ($list && $list =~ m {<pre>\[([-0-9,\s]+)\]</pre>}i) {
-        @values = split /[,\s]+/ => $1;
+    my $http = HTTP::Tiny->new(agent => 'Mozilla/5.0 (compatible; OEIS.pm)');
+    my $res  = $http->get(sprintf $URL, $sequence);
+
+    die "Fetching $sequence failed: $res->{status} $res->{reason}\n"
+        unless $res->{success};
+
+    my $json    = decode_json($res->{content});
+    my $results = ref $json eq 'ARRAY' ? $json : $json->{results};
+    my $entry   = ($results // [])->[0] // die "Sequence $sequence not found\n";
+
+    my @values = split /\s*,\s*/, $entry->{data} // '';
+
+    if ($to > @values && eval "require OEIS::$sequence; 1") {
+        @values = "OEIS::$sequence"->new->init(\@values)->oeis($to);
     }
-    #
-    # If we want more than we can fetch in the list, we see
-    # if we have a module generating them. If so, we use that
-    # module to fill out the rest.
-    #
-    if ($to > @values && eval "use OEIS::$sequence; 1") {
-        @values = "OEIS::$sequence" -> new -> init (\@values) -> oeis ($to);
-    }
-    elsif (0 <= $to) {
+    elsif ($to >= 0 && $to < @values) {
         splice @values, $to;
     }
+
     return @values;
 }
-
 
 1;
 
