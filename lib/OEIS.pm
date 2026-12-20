@@ -1,7 +1,7 @@
 package OEIS;
 
 use v5.36;
-use HTTP::Simple;
+use HTTP::Tiny;
 use JSON::MaybeXS qw(decode_json);
 use Exporter 'import';
 
